@@ -6,6 +6,7 @@ import { type RootState } from "../reducers/store";
 import { clearSession, setEmail as setReduxEmail } from "../reducers/slices/sessionSlice";
 import { apiConnector, type UploadedPart } from "../services/apiConnector";
 import { BACKEND_BASE_URL } from "../utils/backendUrl";
+import { rememberRecordingKey } from "../utils/recordingHistory";
 import { getStoredUserEmail } from "../utils/userPreferences";
 import toast from "react-hot-toast";
 
@@ -19,13 +20,11 @@ type IceCandidatePayload = {
 
 type RecordingStartedPayload = {
     sessionId: string;
-    salt: string;
 };
 
 type StartRecordingSocketResponse = {
     uploadId?: string;
     key?: string;
-    salt?: string;
     error?: string;
 };
 
@@ -265,7 +264,6 @@ export const Sender = () => {
     const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
     const [isConnected, setIsConnected] = useState(false);
     const iceCandidates = useRef<RTCIceCandidateInit[]>([]);
-    const [salt, setSalt] = useState("");
     const [mediaReady, setMediaReady] = useState(false);
     const [isRecording, setIsRecording] = useState(false);
     const [isRemoteRecording, setIsRemoteRecording] = useState(false);
@@ -482,7 +480,7 @@ export const Sender = () => {
             setIsRecording(true);
             setIsRemoteRecording(true);
             setSessionId(data.sessionId);
-            setSalt(data.salt);
+            rememberRecordingKey(data.sessionId);
             toast("Remote guest started recording");
         });
 
@@ -544,14 +542,13 @@ export const Sender = () => {
             mixedAudioStream.getAudioTracks().forEach((track) => finalStream.addTrack(track));
             recordingStreamRef.current = finalStream;
 
-            const data = await new Promise<Required<Pick<StartRecordingSocketResponse, "uploadId" | "key">> & Pick<StartRecordingSocketResponse, "salt">>((resolve, reject) => {
+            const data = await new Promise<Required<Pick<StartRecordingSocketResponse, "uploadId" | "key">>>((resolve, reject) => {
                 socket.emit("start-recording", { email: effectiveEmail, room: roomid }, (response: StartRecordingSocketResponse) => {
                     if (response?.error) reject(new Error(response.error));
                     else if (response.uploadId && response.key) {
                         resolve({
                             uploadId: response.uploadId,
-                            key: response.key,
-                            salt: response.salt
+                            key: response.key
                         });
                     } else {
                         reject(new Error("Recording session was created without upload details."));
@@ -559,8 +556,8 @@ export const Sender = () => {
                 });
             });
 
-            setSalt(data.salt || "");
             setSessionId(data.key);
+            rememberRecordingKey(data.key);
             uploadContext.current = {
                 uploadId: data.uploadId,
                 key: data.key,
@@ -738,7 +735,6 @@ export const Sender = () => {
                             {sessionId && (
                                 <div className="w-full xl:max-w-sm text-[10px] font-mono text-slate-500 bg-slate-900/50 px-3 py-2 rounded-2xl border border-white/5 break-all">
                                     Session: {sessionId}
-                                    {salt && <div>Salt: <span className="text-amber-400">{salt}</span></div>}
                                 </div>
                             )}
                         </div>
@@ -834,11 +830,10 @@ export const Sender = () => {
                         </div>
                         <div>
                             <h3 className="text-xl font-bold text-white mb-2">Recording Saved!</h3>
-                            <p className="text-slate-400 text-sm">Your session has been securely stored. Please copy the session ID for your records.</p>
+                            <p className="text-slate-400 text-sm">Your session has been securely stored. Copy the session ID to open it later. Anyone who has it can view the recording, so share it carefully.</p>
                         </div>
                         <div className="w-full bg-slate-950/50 rounded-2xl p-4 border border-white/5 font-mono text-xs text-amber-400 break-all select-all">
                             {sessionId}
-                            {salt && <div><span className="text-slate-500">Private Salt:</span> {salt}</div>}
                         </div>
                         <div className="flex flex-col w-full gap-3">
                             <button

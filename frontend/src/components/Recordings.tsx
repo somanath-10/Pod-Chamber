@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiConnector, type RecordingFile } from "../services/apiConnector";
+import { getRecordingKeys } from "../utils/recordingHistory";
 
 export const Recordings = () => {
     const navigate = useNavigate();
@@ -16,10 +17,9 @@ export const Recordings = () => {
     const fetchRecordings = async () => {
         try {
             setLoading(true);
-            const data = await apiConnector.fetchRecordingsList();
-            if (data.files) {
-                setRecordings(data.files);
-            }
+            const keys = getRecordingKeys();
+            const data = keys.length > 0 ? await apiConnector.lookupRecordings(keys) : { files: [] };
+            setRecordings(data.files);
         } catch (e) {
             console.error("Failed to fetch recordings", e);
             setError("Failed to fetch recordings");
@@ -51,7 +51,7 @@ export const Recordings = () => {
                         <h1 className="text-4xl font-extrabold tracking-tight text-white mb-2">
                             Studio <span className="text-gradient">Recordings</span>
                         </h1>
-                        <p className="text-slate-400 font-medium">Your raw cloud recordings, ready for download</p>
+                        <p className="text-slate-400 font-medium">Recordings made in this browser, ready for download</p>
                     </div>
                     <button
                         onClick={() => navigate("/")}

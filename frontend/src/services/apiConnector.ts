@@ -77,11 +77,9 @@ const fetchWithTimeout = async (input: RequestInfo, init: FetchOptions = {}) => 
 };
 
 export const apiConnector = {
-  startRecording: async (email: string): Promise<StartRecordingResponse> => {
+  startRecording: async (): Promise<StartRecordingResponse> => {
     const response = await fetchWithTimeout(buildBackendUrl("/api/record/start"), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email }),
       timeout: 10000,
       retries: 3
     });
@@ -125,8 +123,11 @@ export const apiConnector = {
     return response.json();
   },
 
-  fetchRecordingsList: async (): Promise<RecordingsListResponse> => {
-    const response = await fetchWithTimeout(buildBackendUrl("/api/record/list"), {
+  lookupRecordings: async (keys: string[]): Promise<RecordingsListResponse> => {
+    const response = await fetchWithTimeout(buildBackendUrl("/api/record/lookup"), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ keys }),
       timeout: 8000,
       retries: 3
     });

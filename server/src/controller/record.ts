@@ -1,20 +1,16 @@
 import type { Request, Response } from 'express';
 import { s3Client } from '../config/aws.js';
-import { CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, ListObjectsV2Command, GetObjectCommand } from '@aws-sdk/client-s3';
+import { CreateMultipartUploadCommand, UploadPartCommand, CompleteMultipartUploadCommand, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { createRecordingKey, isRecordingKey } from '../utils/recordingKey.js';
 
 const BUCKET_NAME = process.env.AWS_BUCKET_NAME;
+const MAX_LOOKUP_KEYS = 50;
 
 // 1. Start multipart upload
-export const startRecording = async (req: Request, res: Response): Promise<void> => {
+export const startRecording = async (_req: Request, res: Response): Promise<void> => {
     try {
-        const { email } = req.body || {};
-        // Generate a 6-digit random number for the salt
-        const salt = Math.floor(100000 + Math.random() * 900000).toString();
-
-        const key = email
-            ? `recording-${Date.now()}-${email}-${salt}.webm`
-            : `recording-${Date.now()}.webm`;
+        const key = createRecordingKey();
 
         const command = new CreateMultipartUploadCommand({
             Bucket: BUCKET_NAME,
@@ -33,7 +29,7 @@ export const startRecording = async (req: Request, res: Response): Promise<void>
 export const uploadPart = async (req: Request, res: Response): Promise<void> => {
     try {
         const { uploadId, key, partNumber } = req.query;
-        if (!uploadId || !key || !partNumber) {
+        if (!uploadId || !isRecordingKey(key) || !partNumber) {
             res.status(400).json({ error: 'Missing parameters' });
             return;
         }
@@ -41,7 +37,7 @@ export const uploadPart = async (req: Request, res: Response): Promise<void> => 
 
         const command = new UploadPartCommand({
             Bucket: BUCKET_NAME,
-            Key: key as string,
+            Key: key,
             UploadId: uploadId as string,
             PartNumber: parseInt(partNumber as string),
             Body: req.body
@@ -59,7 +55,7 @@ export const uploadPart = async (req: Request, res: Response): Promise<void> => 
 export const completeRecording = async (req: Request, res: Response): Promise<void> => {
     try {
         const { uploadId, key, parts } = req.body;
-        if (!uploadId || !key || !parts || !Array.isArray(parts)) {
+        if (!uploadId || !isRecordingKey(key) || !parts || !Array.isArray(parts)) {
             res.status(400).json({ error: 'Missing parameters' });
             return;
         }
@@ -82,28 +78,29 @@ export const completeRecording = async (req: Request, res: Response): Promise<vo
     }
 };
 
-// 4. List videos
-export const listVideos = async (req: Request, res: Response): Promise<void> => {
+// 4. Look up recordings the caller already has the keys for
+export const lookupRecordings = async (req: Request, res: Response): Promise<void> => {
+    const keys: unknown = req.body?.keys;
+    if (!Array.isArray(keys) || keys.length > MAX_LOOKUP_KEYS) {
+        res.status(400).json({ error: `Send up to ${MAX_LOOKUP_KEYS} recording keys` });
+        return;
+    }
+
     try {
-        const command = new ListObjectsV2Command({
-            Bucket: BUCKET_NAME,
-            Prefix: 'recording'
-        });
-        const response = await s3Client.send(command);
-
-        // Sort by LastModified descending
-        const files = (response.Contents?.map(item => ({
-            key: item.Key,
-            lastModified: item.LastModified,
-            size: item.Size
-        })) || []).sort((a, b) => {
-            return new Date(b.lastModified!).getTime() - new Date(a.lastModified!).getTime();
-        });
-
-        res.json({ files });
+        const files = await Promise.all(keys.filter(isRecordingKey).map(async (key) => {
+            try {
+                const head = await s3Client.send(new HeadObjectCommand({ Bucket: BUCKET_NAME, Key: key }));
+                return { key, lastModified: head.LastModified, size: head.ContentLength };
+            } catch (error) {
+                // Expired or never finished
+                if ((error as { name?: string }).name === 'NotFound') return null;
+                throw error;
+            }
+        }));
+        res.json({ files: files.filter((file) => file !== null) });
     } catch (error) {
-        console.error("List videos error:", error);
-        res.status(500).json({ error: 'Failed to list videos' });
+        console.error("Lookup recordings error:", error);
+        res.status(500).json({ error: 'Failed to look up recordings' });
     }
 };
 
@@ -111,14 +108,14 @@ export const listVideos = async (req: Request, res: Response): Promise<void> => 
 export const getVideoUrl = async (req: Request, res: Response): Promise<void> => {
     try {
         const { key } = req.query;
-        if (!key) {
-            res.status(400).json({ error: 'Missing key' });
+        if (!isRecordingKey(key)) {
+            res.status(400).json({ error: 'Invalid recording key' });
             return;
         }
 
         const command = new GetObjectCommand({
             Bucket: BUCKET_NAME,
-            Key: key as string,
+            Key: key,
             ResponseContentDisposition: `attachment; filename="${key}"`
         });
 

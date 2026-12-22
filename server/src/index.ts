@@ -5,6 +5,7 @@ import cors from "cors";
 import recordRouter from "./routes/recordRoutes.js";
 import { s3Client } from "./config/aws.js";
 import { CreateMultipartUploadCommand } from "@aws-sdk/client-s3";
+import { createRecordingKey } from "./utils/recordingKey.js";
 import { startRecordingCleanupJob } from "./jobs/recordingCleanup.js";
 
 const app = express();
@@ -121,13 +122,9 @@ io.on('connection', (socket: Socket) => {
         }
     });
 
-    socket.on('start-recording', async (payload: any, callback: Function) => {
+    socket.on('start-recording', async (_payload: any, callback: Function) => {
         try {
-            const email = payload?.email || '';
-            const salt = Math.floor(100000 + Math.random() * 900000).toString();
-            const key = email
-                ? `recording-${Date.now()}-${email}-${salt}.webm`
-                : `recording-${Date.now()}.webm`;
+            const key = createRecordingKey();
 
             const command = new CreateMultipartUploadCommand({
                 Bucket: process.env.AWS_BUCKET_NAME,
@@ -135,14 +132,13 @@ io.on('connection', (socket: Socket) => {
                 ContentType: 'video/webm'
             });
             const upload = await s3Client.send(command);
-            console.log(`Recording started: ${key}`);
-            callback({ uploadId: upload.UploadId, key, salt });
+            callback({ uploadId: upload.UploadId, key });
 
             // Broadcast to the other user in the room
             const roomId = socket.data.room;
             if (roomId && rooms[roomId]) {
                 const otherUser = rooms[roomId].users.find(u => u.id !== socket.id);
-                if (otherUser) otherUser.emit("recording-started", { sessionId: key, salt });
+                if (otherUser) otherUser.emit("recording-started", { sessionId: key });
             }
         } catch (err) {
             console.error("Socket start-recording error:", err);

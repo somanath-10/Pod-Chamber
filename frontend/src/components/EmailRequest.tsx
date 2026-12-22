@@ -88,7 +88,7 @@ export const EmailRequest = () => {
                             Send recording access
                         </h2>
                         <p className="mt-2 text-slate-400 text-sm">
-                            Paste the full recording key you copied after recording, or the numeric timestamp from it, and we will send the secure recording link.
+                            Paste the full session ID you copied after recording, and we will send the secure recording link.
                         </p>
                     </div>
 
@@ -156,17 +156,14 @@ export const EmailRequest = () => {
                         </div>
 
                         <div className="space-y-1">
-                            <label className="text-xs font-semibold text-slate-400 ml-1 tracking-wider uppercase">Session ID or Recording Key</label>
+                            <label className="text-xs font-semibold text-slate-400 ml-1 tracking-wider uppercase">Session ID</label>
                             <input
                                 type="text"
                                 value={emailSessionId}
                                 onChange={(e) => setEmailSessionId(e.target.value)}
-                                placeholder="e.g. recording-1774633114563-you@example.com-754173.webm"
+                                placeholder="e.g. recording-1774633114563-3f9c….webm"
                                 className="input w-full font-mono text-amber-500/80 tracking-wider"
                             />
-                            <p className="text-xs text-slate-500 ml-1">
-                                Example numeric session ID: <span className="font-mono text-slate-400">1774633114563</span>
-                            </p>
                         </div>
 
                         <button

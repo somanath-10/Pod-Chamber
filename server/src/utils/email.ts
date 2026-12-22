@@ -1,48 +1,19 @@
 import nodemailer from 'nodemailer';
 import type { Request, Response } from 'express';
-import { GetObjectCommand, HeadObjectCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { s3Client } from '../config/aws.js';
+import { isRecordingKey } from './recordingKey.js';
 
 const BUCKET_NAME = process.env.AWS_BUCKET_NAME;
 const EMAIL_FROM = process.env.EMAIL_FROM || process.env.EMAIL_USER || 'noreply@podchamber.local';
 const shouldUseDevMailbox = process.env.NODE_ENV === 'development';
-const RECORDING_KEY_PATTERN = /^recording-\d+(?:-[a-z0-9@._+-]+-[a-z0-9_-]+)?\.webm$/i;
-const SESSION_ID_PATTERN = /^\d+$/;
 
 type EmailDeliveryResult = {
     delivery: 'email' | 'link-only';
     previewUrl: string | null;
     message: string;
 };
-
-async function resolveRecordingKey(sessionId: string) {
-    const trimmedSessionId = sessionId.trim();
-    if (!trimmedSessionId) {
-        return null;
-    }
-
-    if (RECORDING_KEY_PATTERN.test(trimmedSessionId)) {
-        return trimmedSessionId;
-    }
-
-    if (!SESSION_ID_PATTERN.test(trimmedSessionId) || !BUCKET_NAME) {
-        return null;
-    }
-
-    const prefix = `recording-${trimmedSessionId}`;
-    const response = await s3Client.send(new ListObjectsV2Command({
-        Bucket: BUCKET_NAME,
-        Prefix: prefix,
-        MaxKeys: 10
-    }));
-
-    const matchingKey = response.Contents
-        ?.map((item) => item.Key)
-        .find((key): key is string => typeof key === 'string' && (key === `${prefix}.webm` || key.startsWith(`${prefix}-`)));
-
-    return matchingKey ?? null;
-}
 
 export async function sendRecordingEmail(email: string, url: string, sessionId: string): Promise<EmailDeliveryResult> {
     let transporter;
@@ -111,7 +82,6 @@ export async function sendRecordingEmail(email: string, url: string, sessionId: 
         const rejectedRecipients = Array.isArray(info.rejected) ? info.rejected.map(String) : [];
 
         console.log('Recording email delivery result:', {
-            sessionId,
             messageId: info.messageId,
             acceptedRecipients,
             rejectedRecipients,
@@ -154,10 +124,8 @@ export const handleEmailRecording = async (req: Request, res: Response): Promise
             res.status(400).json({ error: 'Missing email or sessionId' });
             return;
         }
-        console.log('Received email send request:', { email, sessionId });
-        const key = await resolveRecordingKey(sessionId);
-        console.log('Resolved recording key for email request:', key);
-        if (!key || !BUCKET_NAME) {
+        const key = sessionId;
+        if (!isRecordingKey(key) || !BUCKET_NAME) {
             res.status(404).json({ error: 'Recording not found for that session ID' });
             return;
         }
@@ -168,7 +136,7 @@ export const handleEmailRecording = async (req: Request, res: Response): Promise
                 Key: key
             }));
         } catch (error) {
-            console.error('Recording lookup failed before email send:', { sessionId, key, error });
+            console.error('Recording lookup failed before email send:', error);
             res.status(404).json({ error: 'Recording not found for that session ID' });
             return;
         }
@@ -182,13 +150,6 @@ export const handleEmailRecording = async (req: Request, res: Response): Promise
         const url = await getSignedUrl(s3Client, command, { expiresIn: 86400 });
 
         const deliveryResult = await sendRecordingEmail(email, url, key);
-
-        console.log('Recording email request completed:', {
-            requestedSessionId: sessionId,
-            resolvedKey: key,
-            delivery: deliveryResult.delivery,
-            targetEmail: email
-        });
 
         res.json({
             success: deliveryResult.delivery === 'email',

@@ -1,66 +1,13 @@
-const RECORDING_SALT = "somu";
-const RECORDING_KEY_PATTERN = new RegExp(
-    `^recording-(\\d+)(?:-([a-z0-9@._+-]+)-${RECORDING_SALT})?\\.webm$`,
-    "i"
-);
-const SESSION_ID_PATTERN = /^\d+$/;
-const UNSAFE_EMAIL_KEY_CHARS = /[^a-z0-9@._+-]+/g;
+import { randomBytes } from "node:crypto";
 
-export function normalizeRecordingKey(value: unknown) {
-    if (typeof value !== "string") {
-        return null;
-    }
+// The random part is the only thing protecting a recording, so treat a key like a password:
+// never list keys, and never write them to logs.
+const RECORDING_KEY_PATTERN = /^recording-\d+-[a-f0-9]{32}\.webm$/;
 
-    const trimmedValue = value.trim();
-    return RECORDING_KEY_PATTERN.test(trimmedValue) ? trimmedValue : null;
+export function createRecordingKey() {
+    return `recording-${Date.now()}-${randomBytes(16).toString("hex")}.webm`;
 }
 
-export function normalizeSessionId(value: unknown) {
-    if (typeof value !== "string") {
-        return null;
-    }
-
-    const trimmedValue = value.trim();
-    if (SESSION_ID_PATTERN.test(trimmedValue)) {
-        return trimmedValue;
-    }
-
-    return extractSessionIdFromRecordingKey(trimmedValue);
-}
-
-export function extractSessionIdFromRecordingKey(value: unknown) {
-    const normalizedKey = normalizeRecordingKey(value);
-    if (!normalizedKey) {
-        return null;
-    }
-
-    const match = normalizedKey.match(RECORDING_KEY_PATTERN);
-    return match?.[1] ?? null;
-}
-
-export function buildRecordingPrefixFromSessionId(value: unknown) {
-    const sessionId = normalizeSessionId(value);
-    return sessionId ? `recording-${sessionId}` : null;
-}
-
-export function buildRecordingKey(email: unknown, timestamp = Date.now()) {
-    const safeTimestamp =
-        Number.isFinite(timestamp) && timestamp > 0 ? Math.trunc(timestamp) : Date.now();
-    const normalizedEmail = normalizeRecordingEmail(email);
-
-    return `recording-${safeTimestamp}-${normalizedEmail}-${RECORDING_SALT}.webm`;
-}
-
-function normalizeRecordingEmail(value: unknown) {
-    if (typeof value !== "string") {
-        return "unknown";
-    }
-
-    const trimmedValue = value.trim().toLowerCase();
-    if (!trimmedValue) {
-        return "unknown";
-    }
-
-    const safeEmail = trimmedValue.replace(UNSAFE_EMAIL_KEY_CHARS, "-").replace(/^-+|-+$/g, "");
-    return safeEmail || "unknown";
+export function isRecordingKey(value: unknown): value is string {
+    return typeof value === "string" && RECORDING_KEY_PATTERN.test(value);
 }

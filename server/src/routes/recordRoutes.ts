@@ -1,5 +1,5 @@
 import express from 'express';
-import { startRecording, uploadPart, completeRecording, listVideos, getVideoUrl } from '../controller/record.js';
+import { startRecording, uploadPart, completeRecording, lookupRecordings, getVideoUrl } from '../controller/record.js';
 import { handleEmailRecording } from '../utils/email.js';
 
 const router = express.Router();
@@ -13,8 +13,8 @@ router.post('/upload', express.raw({ type: '*/*', limit: '100mb' }), uploadPart)
 // 3. Complete upload
 router.post('/complete', completeRecording);
 
-// 4. List videos
-router.get('/list', listVideos);
+// 4. Look up recordings by key
+router.post('/lookup', lookupRecordings);
 
 // 5. Get video pre-signed URL
 router.get('/url', getVideoUrl);
